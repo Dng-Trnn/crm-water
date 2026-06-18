@@ -8,6 +8,7 @@ export class TicketComplaint extends Model {
   public reason!: string;
   public status!: 'Pending' | 'Approved' | 'Rejected';
   public admin_note?: string;
+  public complaint_type!: 'Chủ quan' | 'Khách quan' | 'None' | null;
 }
 
 TicketComplaint.init({
@@ -23,7 +24,12 @@ TicketComplaint.init({
     type: DataTypes.ENUM('Pending', 'Approved', 'Rejected'), 
     defaultValue: 'Pending' 
   },
-  admin_note: { type: DataTypes.TEXT }
+  admin_note: { type: DataTypes.TEXT },
+  complaint_type: {
+      type: DataTypes.ENUM('Chủ quan', 'Khách quan', 'None'),
+      defaultValue: 'None',
+      allowNull: true
+    },
 }, {
   sequelize,
   tableName: 'ticket_complaints',

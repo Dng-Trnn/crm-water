@@ -3,7 +3,7 @@ import { Customer, Device, CustomerDevice } from '../models';
 import { Op } from 'sequelize';
 import dayjs from 'dayjs';
 
-// 1. Tạo mới (Xử lý cả khách hàng và thiết bị)
+// --- API: Tạo mới --- 
 export const createInstallation = async (req: Request, res: Response) => {
     try {
         const { 
@@ -16,10 +16,10 @@ export const createInstallation = async (req: Request, res: Response) => {
         }
         const vnf_regex = /^(03|05|07|08|09|01[2|6|8|9])+([0-9]{8})\b$/;
         if (!vnf_regex.test(phone.trim())) {
-            return res.status(400).json({ message: "Số điện thoại chính không đúng định dạng (phải gồm 10 số, đầu số VN)." });
+            return res.status(400).json({ message: "Số điện thoại không đúng định dạng (phải gồm 10 số, đầu số VN)." });
         }
 
-        // Tùy chọn: Nếu có nhập SĐT phụ (phone_2, phone_3) thì kiểm tra luôn định dạng
+        //Kiểm tra luôn định dạng số phụ
         if (phone_2 && phone_2.trim() !== "" && !vnf_regex.test(phone_2.trim())) {
             return res.status(400).json({ message: "Số điện thoại phụ 1 không đúng định dạng." });
         }
@@ -49,12 +49,12 @@ export const createInstallation = async (req: Request, res: Response) => {
         const expiryDate = dayjs(install_date).add(months, 'month').format('YYYY-MM-DD');
         const isExpired = dayjs().isAfter(expiryDate);
         const initialStatus = isExpired ? 'expired' : 'active';
-        // 4. Tạo bản ghi máy cụ thể (Sử dụng installation_date mới)
+        // 4. Tạo bản ghi máy 
         const newInstall = await CustomerDevice.create({
             customer_id: customer.id,
             device_id,
             serial_number,
-            installation_date: install_date, // Map giá trị từ frontend vào property mới
+            installation_date: install_date, 
             expiry_date: expiryDate,
             status: initialStatus
         });
@@ -69,7 +69,7 @@ export const createInstallation = async (req: Request, res: Response) => {
     }
 };
 
-// 2. Lấy danh sách khách hàng (Có GPS để hiện lên Map)
+// --- API: Lấy danh sách khách hàng ---
 export const getAllCustomers = async (req: Request, res: Response) => {
     try {
         const customers = await Customer.findAll({
@@ -82,7 +82,7 @@ export const getAllCustomers = async (req: Request, res: Response) => {
     }
 };
 
-// 3. Tìm kiếm khách hàng theo SĐT
+//--- API: Tìm kiếm khách hàng theo SĐT ---
 export const searchCustomers = async (req: Request, res: Response) => {
     try {
         const keyword = req.query.q as string; 
@@ -105,7 +105,7 @@ export const searchCustomers = async (req: Request, res: Response) => {
     }
 };
 
-// 4. Xem chi tiết 1 khách hàng và các máy họ đã lắp
+//--- API: Xem chi tiết 1 khách hàng và các máy họ đã lắp ---
 export const getCustomerDetailWithDevices = async (req: Request, res: Response) => {
     try {
         const idStr = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -117,7 +117,6 @@ export const getCustomerDetailWithDevices = async (req: Request, res: Response) 
             include: [{
                 model: CustomerDevice,
                 as: 'installations',
-                // Cập nhật attributes theo tên mới: installation_date
                 attributes: ['id', 'customer_id', 'device_id', 'serial_number', 'installation_date', 'expiry_date', 'status'],
                 include: [{
                     model: Device,

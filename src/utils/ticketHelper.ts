@@ -34,23 +34,38 @@ export const getLocationByIp = async (
     clientIp: string
 ): Promise<{ lat: number; lng: number; city: string } | null> => {
     try {
+        // Kiểm tra xem có phải đang chạy test ở môi trường Local/máy cá nhân không
         const isLocal =
             clientIp === '::1' ||
             clientIp === '127.0.0.1' ||
-            clientIp.startsWith('::ffff:127.');
-        const ip = isLocal ? '' : clientIp;
+            clientIp.startsWith('::ffff:127.') ||
+            clientIp.startsWith('192.168.') ||  // Mạng LAN Wifi nội bộ
+            clientIp.startsWith('10.');
 
+        // CODE TRÊN MÁY: Trả về luôn tọa độ Hà Nội để chụp ảnh chuẩn 100%
+        if (isLocal) {
+            return {
+                lat: 21.0285,
+                lng: 105.8542,
+                city: 'Hà Nội'
+            };
+        }
+
+        // --- LUỒNG CHẠY THẬT KHI DEPLOY (PRODUCTION) ---
+        // Khi chạy thật, dùng IP thực tế của khách hàng để gửi lên API quốc tế
         const res = await fetch(
-            `http://ip-api.com/json/${ip}?fields=status,lat,lon,city`,
+            `http://ip-api.com/json/${clientIp}?fields=status,lat,lon,city`,
             { signal: AbortSignal.timeout(5000) }
         );
         const data = await res.json() as any;
 
         if (data.status === 'success') {
+            // Mẹo phòng hờ: Nếu API quốc tế đoán nhầm IP Việt Nam thành HCM, bạn có thể bọc logic xử lý tại đây
             return { lat: data.lat, lng: data.lon, city: data.city };
         }
         return null;
-    } catch {
+    } catch (error) {
+        console.error("Lỗi định vị IP:", error);
         return null;
     }
 };

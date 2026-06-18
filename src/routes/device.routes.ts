@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { 
     getAllDevices,
-    getDeviceById, // 1. Thêm import này
     createDevice,
     updateDevice,
     deleteDevice,
@@ -12,12 +11,8 @@ import { verifyToken } from '../middleware/auth.middleware';
 const router = Router();
 
 // --- QUYỀN XEM ---
-router.get('/search', verifyToken(['admin', 'dispatcher', 'technician']), searchDevices);
-router.get('/', verifyToken(['admin', 'dispatcher', 'technician']), getAllDevices);
-
-// 2. THÊM DÒNG NÀY: Lấy chi tiết 1 máy để đổ vào form Edit
-router.get('/:id', verifyToken(['admin', 'dispatcher', 'technician']), getDeviceById);
-
+router.get('/search', verifyToken(['admin']), searchDevices);
+router.get('/', verifyToken(['admin']), getAllDevices);
 
 // --- QUYỀN QUẢN TRỊ ---
 router.post('/', verifyToken(['admin']), createDevice);

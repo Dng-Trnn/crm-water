@@ -73,6 +73,8 @@ User.hasMany(TicketComplaint, { foreignKey: 'created_by', as: 'complaints_create
 
 Region.hasMany(WarehouseStock, { foreignKey: 'region_id', as: 'warehouse_stocks' });
 WarehouseStock.belongsTo(Region, { foreignKey: 'region_id', as: 'region' });
+
+
 export {
   sequelize,
   User,

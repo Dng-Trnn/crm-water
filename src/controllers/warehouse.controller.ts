@@ -10,7 +10,7 @@ import { User } from '../models/User';
 import { Notification } from '../models/Notification';
 import { TechnicianInventory } from '../models/TechnicianInventory'; 
 import { Region } from '../models';
-
+// API KTV yêu cầu linh kiện
 export const requestParts = async (req: Request, res: Response) => {
     try {
         const { ticketId, parts } = req.body; 
@@ -46,6 +46,7 @@ export const requestParts = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
+// API xác nhận xuất kho
 export const confirmWarehouseIssue = async (req: Request, res: Response) => {
     const t = await sequelize.transaction();
     try {
@@ -89,7 +90,7 @@ export const confirmWarehouseIssue = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API thu hồi vật tư - không dùng
 export const confirmReturnParts = async (req: Request, res: Response) => {
     const t = await sequelize.transaction();
     try {
@@ -138,7 +139,7 @@ export const confirmReturnParts = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API điều chuyển linh kiện - không dùng
 export const transferStockRequest = async (req: Request, res: Response) => {
     try {
         const { part_id, quantity, to_region_id } = req.body;
@@ -160,7 +161,7 @@ export const transferStockRequest = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API tra cứu danh sach linh kiện theo khu vực
 export const getStockByTicket = async (req: Request, res: Response) => {
     try {
         const { ticketId } = req.body;
@@ -187,7 +188,7 @@ export const getStockByTicket = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API danh sách chờ duyệt
 export const getPendingRequisitions = async (req: Request, res: Response) => {
     try {
         const warehouseStaff = (req as any).user;
@@ -202,7 +203,7 @@ export const getPendingRequisitions = async (req: Request, res: Response) => {
                 as:'Ticket',
                 attributes: ['id', 'ticket_code']
             }],
-            order: [['created_at', 'ASC']]
+            order: [['created_at', 'DESC']]
         });
 
         return res.status(200).json(pendingRequests);
@@ -210,7 +211,7 @@ export const getPendingRequisitions = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API danh sách linh kiện
 export const getWarehouseStock = async (req: Request, res: Response) => {
     try {
         // Lấy thông tin Thủ kho từ token (đã qua middleware xác thực)
@@ -223,6 +224,7 @@ export const getWarehouseStock = async (req: Request, res: Response) => {
                 'part_name', 
                 'quantity_in_stock', 
                 'price', 
+                'warranty_months',
                 'selling_price', 
                 'is_active', 
                 'created_at'
@@ -234,6 +236,7 @@ export const getWarehouseStock = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
+// API duyệt cấp đồ
 export const approveAndIssueRequisition = async (req: Request, res: Response) => {
     const t = await sequelize.transaction();
     const { ticketId, parts, ticket_code } = req.body;
@@ -332,9 +335,10 @@ export const approveAndIssueRequisition = async (req: Request, res: Response) =>
         return res.status(500).json({ error: error.message });
     }
 };
+// API tạo linh kiện mới
 export const addNewStock = async (req: Request, res: Response) => {
     try {
-        const { part_name, quantity_in_stock, price, selling_price } = req.body;
+        const { part_name, quantity_in_stock, price, warranty_months, selling_price } = req.body;
         const user = (req as any).user; // Lấy thông tin người tạo từ middleware auth
 
         if (!part_name || quantity_in_stock === undefined) {
@@ -346,6 +350,7 @@ export const addNewStock = async (req: Request, res: Response) => {
             part_name,
             quantity_in_stock,
             price: price || 0,
+            warranty_months: warranty_months || 0,
             selling_price: selling_price || 0,
             is_active: true,
             region_id: user.region_id // Tự động gán linh kiện vào khu vực của thủ kho
@@ -360,7 +365,7 @@ export const addNewStock = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+//API bổ sung linh kiện
 export const updateStockQuantity = async (req: Request, res: Response) => {
     try {
         const { id, quantity_to_add } = req.body;
@@ -391,7 +396,7 @@ export const updateStockQuantity = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+// API lịch sử xuất kho
 export const getWarehouseHistory = async (req: Request, res: Response) => {
     try {
         const user = (req as any).user; 
@@ -427,7 +432,7 @@ export const getWarehouseHistory = async (req: Request, res: Response) => {
         return res.status(500).json({ error: error.message });
     }
 };
-
+//API danh sách linh kiện bên admin
 export const getAllParts = async (req: Request, res: Response) => {
     try {
         const { region_id } = req.query;
@@ -451,3 +456,4 @@ export const getAllParts = async (req: Request, res: Response) => {
         return res.status(500).json({ message: "Lỗi hệ thống", error: error.message });
     }
 };
+

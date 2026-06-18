@@ -14,41 +14,22 @@ export const getAllDevices = async (req: Request, res: Response) => {
         return res.status(500).json({ message: "Lỗi hệ thống khi lấy danh sách máy" });
     }
 };
-export const getDeviceById = async (req: Request, res: Response) => {
-    try {
-        const deviceId = parseInt(req.params.id as string);
 
-        if (isNaN(deviceId)) {
-            return res.status(400).json({ message: "ID không hợp lệ" });
-        }
-
-        const device = await Device.findByPk(deviceId);
-
-        if (!device) {
-            return res.status(404).json({ message: "Không tìm thấy dữ liệu máy này" });
-        }
-
-        return res.status(200).json(device);
-    } catch (error) {
-        console.error("Lỗi lấy chi tiết máy:", error);
-        return res.status(500).json({ message: "Lỗi hệ thống khi lấy thông tin máy" });
-    }
-};
-
-// 2. Thêm máy mới (Bổ sung image_url)
+// 2. Thêm máy mới 
 export const createDevice = async (req: Request, res: Response) => {
     try {
-        const { device_name, model, warranty_months, image_url } = req.body;
-        
+        const { device_name, model, warranty_months, image_url } = req.body;        
         if (!device_name) {
             return res.status(400).json({ message: "Tên máy không được để trống" });
         }
-
+        if (!model) {
+            return res.status(400).json({ message: "Mã Model không được để trống" });
+        }
         const newDevice = await Device.create({ 
             device_name, 
             model, 
             warranty_months,
-            image_url // Thêm ở đây
+            image_url 
         });
 
         return res.status(201).json(newDevice);
@@ -58,7 +39,7 @@ export const createDevice = async (req: Request, res: Response) => {
     }
 };
 
-// 3. Cập nhật thông tin máy (Bổ sung image_url)
+// 3. Cập nhật thông tin máy 
 export const updateDevice = async (req: Request, res: Response) => {
     try {
         const deviceId = parseInt(req.params.id as string);
@@ -77,7 +58,7 @@ export const updateDevice = async (req: Request, res: Response) => {
             device_name, 
             model, 
             warranty_months,
-            image_url // Thêm ở đây
+            image_url 
         });
         
         return res.status(200).json({ 
@@ -90,7 +71,7 @@ export const updateDevice = async (req: Request, res: Response) => {
     }
 };
 
-// 4. Xóa máy (Giữ nguyên logic cũ)
+// 4. Xóa máy 
 export const deleteDevice = async (req: Request, res: Response) => {
     try {
         const deviceId = parseInt(req.params.id as string);
@@ -102,7 +83,6 @@ export const deleteDevice = async (req: Request, res: Response) => {
         await device.destroy();
         return res.status(200).json({ message: "Đã xóa máy khỏi danh mục" });
     } catch (error: any) {
-        // Trả về lỗi chi tiết hơn nếu máy đang bị ràng buộc khóa ngoại (Foreign Key)
         return res.status(500).json({ 
             message: "Không thể xóa máy này vì đã có khách hàng lắp đặt máy này",
             error: error.message 
@@ -110,7 +90,7 @@ export const deleteDevice = async (req: Request, res: Response) => {
     }
 };
 
-// 5. Tìm kiếm (Giữ nguyên)
+// 5. Tìm kiếm 
 export const searchDevices = async (req: Request, res: Response) => {
     try {
         const { q } = req.query;

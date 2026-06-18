@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import sequelize from '../config/database';
 import { Customer } from './Customer';
-// THÊM CHỮ export VÀO ĐÂY
+
 export class Ticket extends Model {
   public id!: number;
   public ticket_code!: string;
@@ -32,6 +32,8 @@ export class Ticket extends Model {
   public readonly customer?: Customer;
   public is_sla_violated!: boolean;      
   public violation_score!: number;
+  public complaint_type!: 'Chủ quan' | 'Khách quan' | 'None' | null;
+  public penalty_level!: 'Nhẹ' | 'Nặng' | 'None' | null;
 }
 
 Ticket.init(
@@ -93,7 +95,17 @@ Ticket.init(
     viewed_at: { type: DataTypes.DATE, allowNull: true },
     completed_at: { type: DataTypes.DATE, allowNull: true },
     contacted_at: { type: DataTypes.DATE, allowNull: true },
-    overdue_reason: { type: DataTypes.TEXT, allowNull: true}
+    overdue_reason: { type: DataTypes.TEXT, allowNull: true},
+    complaint_type: {
+      type: DataTypes.ENUM('Chủ quan', 'Khách quan', 'None'),
+      defaultValue: 'None',
+      allowNull: true
+    },
+    penalty_level: {
+      type: DataTypes.ENUM('Nhẹ', 'Nặng', 'None'),
+      defaultValue: 'None',
+      allowNull: true
+    },
   },
   {
     sequelize,

@@ -16,7 +16,7 @@ export const getTicketInitData = async (req: Request, res: Response) => {
 
         if (!phone) return res.status(400).json({ message: "Thiếu số điện thoại" });
 
-        // 1. Tìm khách và danh sách máy (Dùng Alias chuẩn từ models/index.ts)
+        //Tìm khách và danh sách máy
         const customer = await Customer.findOne({
             where: {
                 [Op.or]: [
@@ -33,7 +33,7 @@ export const getTicketInitData = async (req: Request, res: Response) => {
         });
 
         if (!customer) return res.status(404).json({ message: "Khách mới" });
-
+        // đếm xem KTV có bao nhiêu việc chưa xong
         const ticketCounts = await Ticket.findAll({
             attributes: ['assigned_to', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
             where: { 
@@ -193,13 +193,13 @@ export const acceptTicket = async (req: Request, res: Response) => {
         
         // Nếu quá  sla mới tiếp nhận: Cảnh báo + cộng 1 điểm vi phạm
         const isSlaViolated = diffInMinutes > slaLimit;
-        const newScore = isSlaViolated ? (ticket.violation_score || 0) + 1 : (ticket.violation_score || 0);
+        
         // 4. CẬP NHẬT TRẠNG THÁI "THÉP"
         await ticket.update({
             viewed_at: now,
             status: 'Đang xử lý',
             is_sla_violated: isSlaViolated || ticket.is_sla_violated,
-            violation_score: newScore
+            
         });
 
         return res.status(200).json({
@@ -242,9 +242,7 @@ export const setAppointment = async (req: Request, res: Response) => {
         
         // Logic: Nếu quá sla và chưa từng bị cộng điểm ở bước accept, thì cộng 1 điểm
         const isLate = diffInMinutes > slaLimit;
-        const newScore = (!ticket.is_sla_violated && isLate) 
-            ? (ticket.violation_score || 0) + 1 
-            : (ticket.violation_score || 0);
+        
 
         // 3. Cập nhật mốc liên hệ và giờ hẹn
         await ticket.update({
@@ -252,7 +250,7 @@ export const setAppointment = async (req: Request, res: Response) => {
             appointment_time: new Date(appointment_time), // Thời gian khách đồng ý
             status: 'Đang xử lý',
             is_sla_violated: ticket.is_sla_violated || isLate,
-            violation_score: newScore
+            
         });
             if (ticket.customer && ticket.customer.email) {
             try {
@@ -267,9 +265,7 @@ export const setAppointment = async (req: Request, res: Response) => {
             }
         }
         return res.status(200).json({
-          message: (newScore > (ticket.violation_score || 0)) 
-                ? `Đã lưu lịch hẹn (Quá hạn KPI ${slaLimit}p, bị trừ 1 điểm).` 
-                : "Đã lưu lịch hẹn đúng KPI.",
+            message: isLate ? "Đã lưu lịch hẹn (Cảnh báo: Đã vi phạm SLA trước đó)." : "Đã lưu lịch hẹn thành công.",
             appointment_time: ticket.appointment_time
         });
 
@@ -348,7 +344,17 @@ export const submitTechnicalReport = async (req: Request, res: Response) => {
                 ticket_id: ticket.id, 
                 created_by: ticket.assigned_to
             }, { transaction: t });
-        }
+            const requisition = await TicketPartsRequisition.findOne({
+                where: { ticket_id: ticket.id, part_id: item.part_id },
+                transaction: t
+            });
+            if (requisition) {
+                // Cập nhật quantity_used
+                await requisition.update({
+                    quantity_used: (requisition.quantity_used || 0) + item.quantity
+                }, { transaction: t });
+            }
+            }
         const partsWithPrices = await Promise.all(sortedParts.map(async (item) => {
             const stock = await WarehouseStock.findByPk(item.part_id);
             return {
@@ -380,9 +386,10 @@ export const submitTechnicalReport = async (req: Request, res: Response) => {
     }
 };
 const finishTicketLogic = async (ticket: any, t: any) => {
+    // 1. Lấy Config
     const configs = await SystemConfig.findAll({ 
         where: { 
-            key: ['SLA_FINISH_NORMAL', 'SLA_FINISH_COMPLEX', 'KPI_MAX', 'KPI_NORMAL', 'KPI_PENALTY_CALL'] 
+            key: ['SLA_FINISH_NORMAL', 'SLA_FINISH_COMPLEX', 'KPI_MAX', 'KPI_NORMAL', 'KPI_PENALTY_CALL', 'COMPLAINT_SUBJECTIVE_RATE'] 
         },
         transaction: t 
     });
@@ -395,48 +402,81 @@ const finishTicketLogic = async (ticket: any, t: any) => {
     const kpiMax = getCfg('KPI_MAX', 100);
     const kpiNormal = getCfg('KPI_NORMAL', 50);
     const penaltyCall = getCfg('KPI_PENALTY_CALL', 10);
+    const subjectivePenalty = getCfg('COMPLAINT_SUBJECTIVE_RATE', 20); 
 
+    // 2. Tính toán Deadline và BaseScore
     const now = new Date();
     const apptTime = new Date(ticket.appointment_time);
     
-    // --- SỬA LỖI TẠI ĐÂY ---
-    const deadline1Day = new Date(apptTime.getTime()); 
-    deadline1Day.setDate(deadline1Day.getDate() + sla1Day);
-
-    const deadlineLimit = new Date(apptTime.getTime()); 
-    deadlineLimit.setDate(deadlineLimit.getDate() + slaLimit);
-    // -----------------------
+    const deadline1Day = new Date(apptTime.getTime() + sla1Day * 24 * 60 * 60 * 1000);
+    const deadlineLimit = new Date(apptTime.getTime() + slaLimit * 24 * 60 * 60 * 1000);
 
     let baseScore = 0;
     let isCurrentStepViolated = false;
 
     if (now <= deadline1Day) {
-        baseScore = kpiMax;          
-        isCurrentStepViolated = false;
+        baseScore = kpiMax;
     } else if (now <= deadlineLimit) {
-        baseScore = kpiNormal;       
-        isCurrentStepViolated = false; // Vẫn trong 2 ngày, không lỗi SLA
+        baseScore = kpiNormal;
     } else {
-        baseScore = 0;               
-        isCurrentStepViolated = true;  // Quá 2 ngày, vi phạm SLA
+        baseScore = 0;
+        isCurrentStepViolated = true; // Lỗi SLA ca hiện tại
     }
 
-    let finalScore = baseScore;
-    if (ticket.is_sla_violated && baseScore > 0) {
-        finalScore = Math.max(0, baseScore - penaltyCall); 
-        console.log("Đã phát hiện vi phạm bước trước. Trừ điểm: ", penaltyCall);
-    } else{
-        console.log("Không vi phạm bước trước hoặc điểm gốc đã bằng 0.");
-    };
+ // 3. Logic trừ điểm: Tính TỔNG PHẠT trước
+    let totalPenalty = 0;
 
-    const finalViolationStatus = (ticket.is_sla_violated === 1 || isCurrentStepViolated) ? 1 : 0;
+    // A. Phạt tích lũy từ bước Accept/Appointment (Đã lưu trong violation_score của ticket hiện tại)
+    if (Number(ticket.is_sla_violated) === 1) {
+        totalPenalty += penaltyCall;
+    }
+    
+    // B. Phạt SLA hiện tại
+    if (isCurrentStepViolated) {
+        totalPenalty += penaltyCall;
+    }
 
+    // C. Phạt ca lặp (Chủ quan + SLA cũ)
+    if (ticket.parent_ticket_id) {
+        const parentTicket = await Ticket.findByPk(ticket.parent_ticket_id, { transaction: t });
+        
+        if (ticket.complaint_type === 'Chủ quan') {
+            totalPenalty += subjectivePenalty;
+        }
+
+        if (parentTicket && Number(parentTicket.is_sla_violated) === 1) {
+            totalPenalty += penaltyCall;
+        }
+    }
+
+    // 4. Tính điểm cuối cùng: baseScore - Tổng phạt
+    // Nếu baseScore đã bằng 0 thì Math.max sẽ trả về 0, đúng ý bạn là không âm
+    let finalScore = Math.max(0, baseScore - totalPenalty);
+
+    // 4. Cập nhật trạng thái
     await ticket.update({
         status: 'Hoàn thành',
         completed_at: now,
-        is_sla_violated: finalViolationStatus,
+        is_sla_violated: (Number(ticket.is_sla_violated) === 1 || isCurrentStepViolated) ? 1 : 0,
         violation_score: finalScore 
     }, { transaction: t });
+
+    // 5. Reset KPI ca cũ (Chỉ dành cho ca lặp)
+    if (ticket.parent_ticket_id) {
+        await Ticket.update(
+            { violation_score: 0 }, 
+            { where: { id: ticket.parent_ticket_id }, transaction: t }
+        );
+    }
+
+    // 6. Giảm tải công việc
+    if (ticket.assigned_to) {
+        await User.decrement('current_load', { 
+            by: 1, 
+            where: { id: ticket.assigned_to }, 
+            transaction: t 
+        });
+    }
 };
 export const calculateFeeController = async (req: Request, res: Response) => {
     try {
@@ -697,22 +737,50 @@ export const requestReopenTicket = async (req: Request, res: Response) => {
         // 1. Tìm ca sự vụ cũ
         const oldTicket = await Ticket.findByPk(ticketId);
         if (!oldTicket) return res.status(404).json({ message: "Không tìm thấy ca sự vụ gốc" });
-        const existingRequest = await TicketComplaint.findOne({ 
-            where: { 
-                ticket_id: ticketId, 
-                status: 'Pending' 
-            } 
-        });
-        if (existingRequest) {
+
+        // 🛑 BỘ LỌC 1: Chặn tuyệt đối nếu ca này bản thân nó đã là ca lặp
+        const isRepeat = 
+            oldTicket.parent_ticket_id !== null || 
+            oldTicket.is_repeat_flag === 1 || 
+            oldTicket.status === 'Ca lặp';
+
+        if (isRepeat) {
             return res.status(400).json({ 
-                message: "Yêu cầu cho ca này đang đợi Admin xử lý, không được gửi thêm." 
+                message: "Không thể gửi yêu cầu! Ca sự vụ này đã là ca lặp (ca sửa chữa lại). Hệ thống chỉ cho phép giải trình mở lại từ ca gốc ban đầu." 
             });
         }
+
+        // 🛑 BỘ LỌC 2: Kiểm tra lịch sử yêu cầu trước đó của ca gốc này
+        const existingRequest = await TicketComplaint.findOne({ 
+            where: { ticket_id: ticketId } // Quét trên toàn bộ lịch sử để đồng bộ luật "1 ca - 1 lần xử lý"
+        });
+
+        if (existingRequest) {
+            let statusMessage = "";
+            switch (existingRequest.status) {
+                case 'Pending':
+                    statusMessage = "Yêu cầu cho ca này đang đợi Admin phê duyệt, không thể gửi thêm.";
+                    break;
+                case 'Approved':
+                    statusMessage = "Ca này đã được Admin chấp thuận mở lại/sinh ca lặp trước đó.";
+                    break;
+                case 'Rejected':
+                    statusMessage = "Yêu cầu giải trình cho ca này trước đây đã bị Admin từ chối.";
+                    break;
+                default:
+                    statusMessage = "Ca này đã tồn tại lịch sử gửi yêu cầu giải trình.";
+            }
+
+            return res.status(400).json({ 
+                message: `Không thể tạo yêu cầu! ${statusMessage}` 
+            });
+        }
+
         // 2. Lấy cấu hình thời gian tối đa từ SystemConfig (mặc định 15 ngày)
         const config = await SystemConfig.findOne({ where: { key: 'MAX_REOPEN_DAYS' } });
         const maxDays = config ? parseInt(config.value) : 15;
 
-        // 3. Kiểm tra điều kiện 15 ngày
+        // 3. Kiểm tra điều kiện thời hạn (Ví dụ: 15 ngày)
         const daysSinceCompleted = moment().diff(moment(oldTicket.completed_at), 'days');
         if (daysSinceCompleted > maxDays) {
             return res.status(400).json({ 
@@ -720,16 +788,19 @@ export const requestReopenTicket = async (req: Request, res: Response) => {
             });
         }
 
-        // 4. Tạo bản ghi khiếu nại/yêu cầu
+        // 4. Tạo bản ghi khiếu nại/yêu cầu giải trình mới
         const complaint = await TicketComplaint.create({
             ticket_id: ticketId,
             created_by: userId,
             reason: reason,
-            status: 'Pending'
+            status: 'Pending',
+            complaint_type: 'Khách quan'
         });
-
+        await oldTicket.update({
+            complaint_type: 'Khách quan'
+        });
         return res.json({ 
-            message: "Gửi yêu cầu thành công, vui lòng đợi Admin phê duyệt",
+            message: "Gửi yêu cầu giải trình thành công, vui lòng đợi Admin phê duyệt",
             complaint 
         });
 
@@ -754,14 +825,27 @@ export const approveReopenTicket = async (req: Request, res: Response) => {
             await transaction.rollback();
             return res.status(400).json({ message: "Yêu cầu không hợp lệ hoặc đã được xử lý" });
         }
-
         // 2. Tìm ca gốc
         const oldTicket = await Ticket.findByPk(complaint.ticket_id, { transaction });
         if (!oldTicket) {
             await transaction.rollback();
             return res.status(404).json({ message: "Không tìm thấy dữ liệu ca gốc" });
         }
+        // Lấy cấu hình tỷ lệ trừ điểm Chủ quan
+       const configs = await SystemConfig.findAll({ transaction });
+const getVal = (key: string) => Number(configs.find(c => c.key === key)?.value || 0);
 
+let penaltyFromOldTicket = 0;
+
+// 1. Phạt lỗi Chủ quan
+if (complaint.complaint_type === 'Chủ quan') {
+    penaltyFromOldTicket += getVal('COMPLAINT_SUBJECTIVE_RATE');
+}
+
+// 2. Phạt lỗi SLA ca trước (nếu có)
+if (oldTicket.is_sla_violated) {
+    penaltyFromOldTicket += getVal('KPI_PENALTY_CALL');
+}
         // 3. Thực hiện nhân bản ca (Sử dụng timestamp để tránh trùng ticket_code)
         const timestamp = Date.now();
         const newTicket = await Ticket.create({
@@ -771,6 +855,8 @@ export const approveReopenTicket = async (req: Request, res: Response) => {
             issue_summary: `[CA LẶP] ${oldTicket.issue_summary}`,
             description: `Mở lại từ ca ${oldTicket.ticket_code}. Lý do: ${complaint.reason}`,
             parent_ticket_id: oldTicket.id,
+            complaint_type: complaint.complaint_type, // Lưu lại loại lỗi để tính toán khi hoàn thành
+            violation_score: penaltyFromOldTicket,
             is_repeat_flag: 1,
             status: 'Chờ điều phối',
             priority: 'Gấp', 
@@ -781,10 +867,6 @@ export const approveReopenTicket = async (req: Request, res: Response) => {
         // 4. Cập nhật khiếu nại
         complaint.status = 'Approved';
         await complaint.save({ transaction });
-
-        // 5. Cập nhật ca cũ: Reset violation_score về 0
-        oldTicket.violation_score = 0; 
-        await oldTicket.save({ transaction });
 
         // Hoàn tất giao dịch
         await transaction.commit();
@@ -858,7 +940,7 @@ export const getComplaints = async (req: Request, res: Response) => {
 
         return res.json({ success: true, data: complaints });
     } catch (error: any) {
-        // ... (xử lý lỗi như cũ)
+        
     }
 };
 
@@ -929,7 +1011,7 @@ export const cskhRequestComplaint = async (req: Request, res: Response) => {
             ticket_id: ticketId,
             created_by: userId,
             reason: reason,
-            complaint_type: complaintType || 'technician_error', 
+            complaint_type: complaintType, 
             status: 'Pending'
         });
 

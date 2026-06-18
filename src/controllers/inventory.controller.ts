@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { TechnicianInventory } from '../models/TechnicianInventory';
 import { WarehouseStock } from '../models/WarehouseStock';
 import { Op } from 'sequelize';
-
+// API xem kho linh kiện KTV
 export const getMyInventory = async (req: Request, res: Response) => {
     try {
         const user = (req as any).user;
